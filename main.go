@@ -336,7 +336,7 @@ func (h *handler) reresolve(ctx context.Context, l *link) {
 	}
 	list, _ := h.browseFn()(ctx, h.browseTimeout())
 	for _, f := range list {
-		if f.Name != rec.Name || f.Host == rec.Host || f.MAC == "" || !strings.EqualFold(rec.MAC, f.MAC) {
+		if f.Name != rec.Name || (f.Host == rec.Host && f.Port == rec.Port) || f.MAC == "" || !strings.EqualFold(rec.MAC, f.MAC) {
 			continue
 		}
 		// Only a candidate: the next session tries it, and it is stored
