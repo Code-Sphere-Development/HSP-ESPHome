@@ -102,6 +102,9 @@ func buildModel(devID string, di deviceInfo, ents []entityInfo, locale string) *
 		if _, dup := m.ents[e.Key]; dup {
 			continue
 		}
+		if e.Kind == kText && e.TextMode == 1 {
+			continue // a password field is never modelled, so never published
+		}
 		m.ents[e.Key] = &e
 		m.build(&e, di)
 	}
@@ -275,9 +278,7 @@ func (m *model) build(e *entityInfo, di deviceInfo) {
 	case kCamera:
 		m.add(e, "", name, pluginsdk.TypeCamera, "", nil)
 	case kText:
-		if e.TextMode != 1 { // a password field is never shown
-			m.add(e, "", name, pluginsdk.TypeSensor, "", nil)
-		}
+		m.add(e, "", name, pluginsdk.TypeSensor, "", nil)
 	case kSiren:
 		m.add(e, "", name, pluginsdk.TypeSensor, "", labelAttrs(m.locale, []string{"on", "off"}))
 	case kMediaPlay:

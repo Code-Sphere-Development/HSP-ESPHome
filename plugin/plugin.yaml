@@ -1,0 +1,33 @@
+id: esphome
+name: {de: ESPHome, en: ESPHome}
+version: 0.1.0
+protocol: 1
+executable: plugin-esphome   # built by `make build` (go build .)
+config_schema: schema.json
+translations: i18n
+ui:
+  pages:   # admin-only; the core serves the script only to users who may see the page
+    - id: esphome
+      title: {de: ESPHome, en: ESPHome}
+      icon: "mdi:chip"
+      element: esphome-page
+      script: ui/esphome-page.js
+      min: admin
+    - id: add   # opened inside the "Gerät hinzufügen" dialog, not listed next to the overview
+      title: {de: ESPHome-Gerät hinzufügen, en: Add an ESPHome device}
+      icon: "mdi:chip"
+      element: esphome-add-page
+      script: ui/esphome-page.js
+      min: admin
+  add_device:   # the entry in the central "Gerät hinzufügen" dialog
+    page: add
+    title: {de: ESPHome-Gerät hinzufügen, en: Add an ESPHome device}
+    description: {de: Findet ESPHome-Geräte im Heimnetz und fügt sie mit einem Klick hinzu; nur bei verschlüsselter Schnittstelle wird der Schlüssel gefragt, en: Finds ESPHome devices on the home network and adds them with one click; the key is only asked for when the API is encrypted}
+    icon: "mdi:chip"
+  actions:   # all admin-only: they list, add and remove devices and search the network
+    - {id: status, min: admin}
+    - {id: list, min: admin}
+    - {id: discover, min: admin}   # mDNS search _esphomelib._tcp
+    - {id: add, min: admin}
+    - {id: remove, min: admin}
+    - {id: set_key, min: admin}

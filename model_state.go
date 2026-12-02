@@ -14,8 +14,8 @@ func (m *model) apply(st entityState) []capState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e := m.ents[st.Key]
-	if e == nil || e.Kind != st.Kind {
-		return nil
+	if e == nil || e.Kind != st.Kind || len(m.caps[st.Key]) == 0 {
+		return nil // unknown entity, or one without a capability: nothing is published
 	}
 	m.cur[st.Key] = st
 	id := m.capID(e, "")

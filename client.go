@@ -7,8 +7,8 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -55,10 +55,13 @@ type client struct {
 	imgKey  uint32
 }
 
-// dialClient connects and runs the whole set-up: hello, optional password,
-// device info, entity list and the state subscription. On success the device
+// dialClient connects and runs the whole set-up: hello, device info, the
+// identity check (expectMAC, when given, must match the MAC the device
+// reports; a device that reports none fails the check), optional password,
+// entity list and the state subscription. The password is sent only after
+// the identity check. On success the device
 // starts sending states; run reads them.
-func dialClient(ctx context.Context, p connParams, dial dialFunc, tm timing) (*client, error) {
+func dialClient(ctx context.Context, p connParams, expectMAC string, dial dialFunc, tm timing) (*client, error) {
 	ctx, cancel := context.WithTimeout(ctx, tm.setup)
 	defer cancel()
 	nc, err := dial(ctx, "tcp", p.addr())
@@ -76,17 +79,14 @@ func dialClient(ctx context.Context, p connParams, dial dialFunc, tm timing) (*c
 		n, err := noiseClient(nc, p.Key)
 		if err != nil {
 			nc.Close()
-			if errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) {
-				err = errPlaintextDevice // a plain device drops an encrypted hello
-			}
-			return nil, err
+			return nil, err // EOF or a reset during the handshake is a plain connection error
 		}
 		wc = n
 	} else {
 		wc = newPlainConn(nc)
 	}
 	c := &client{conn: wc, tm: tm}
-	if err := c.setup(p, deadline); err != nil {
+	if err := c.setup(p, expectMAC); err != nil {
 		wc.Close()
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -139,7 +139,7 @@ func (c *client) await(fn func(typ uint32, data []byte) (done bool, err error)) 
 	}
 }
 
-func (c *client) setup(p connParams, deadline time.Time) error {
+func (c *client) setup(p connParams, expectMAC string) error {
 	if err := c.send(msgHelloRequest, encodeHello("HomeSphere")); err != nil {
 		return err
 	}
@@ -152,6 +152,25 @@ func (c *client) setup(p connParams, deadline time.Time) error {
 		return true, err
 	}); err != nil {
 		return err
+	}
+	if err := c.send(msgDeviceInfoRequest, nil); err != nil {
+		return err
+	}
+	if err := c.await(func(typ uint32, data []byte) (bool, error) {
+		if typ != msgDeviceInfoResponse {
+			return false, nil
+		}
+		d, err := decodeDeviceInfo(data)
+		c.info = d
+		return true, err
+	}); err != nil {
+		return err
+	}
+	if expectMAC != "" && !strings.EqualFold(strings.TrimSpace(expectMAC), strings.TrimSpace(c.info.MAC)) {
+		return errWrongDevice // also when the device reports no MAC: fail closed
+	}
+	if c.info.UsesPassword && p.Password == "" {
+		return errInvalidPassword
 	}
 	if p.Password != "" {
 		if err := c.send(msgConnectRequest, encodeConnect(p.Password)); err != nil {
@@ -169,22 +188,6 @@ func (c *client) setup(p connParams, deadline time.Time) error {
 		}); err != nil {
 			return err
 		}
-	}
-	if err := c.send(msgDeviceInfoRequest, nil); err != nil {
-		return err
-	}
-	if err := c.await(func(typ uint32, data []byte) (bool, error) {
-		if typ != msgDeviceInfoResponse {
-			return false, nil
-		}
-		d, err := decodeDeviceInfo(data)
-		c.info = d
-		return true, err
-	}); err != nil {
-		return err
-	}
-	if c.info.UsesPassword && p.Password == "" {
-		return errInvalidPassword
 	}
 	if err := c.send(msgListEntitiesRequest, nil); err != nil {
 		return err

@@ -172,24 +172,22 @@ func (p *addPayload) normalize() error {
 }
 
 // probe connects once with the given settings to learn what the node is and
-// to check key and password. A key that was given for a node that turns out
-// to be unencrypted is dropped (usedKey false). The error is a plugin error
-// with the UI's code.
-func (h *handler) probe(ctx context.Context, rec storedDevice) (info deviceInfo, usedKey bool, err error) {
+// to check key and password. There is no fallback to another mode: a node
+// that does not match the settings (plaintext although a key was given,
+// encrypted although none was) is reported as it is, and the administrator
+// changes the settings deliberately. expectMAC, when set, must match. The
+// error is a plugin error with the UI's code.
+func (h *handler) probe(ctx context.Context, rec storedDevice, expectMAC string) (deviceInfo, error) {
 	p, err := rec.params()
 	if err != nil {
-		return info, false, pluginsdk.Errorf(errCodeOf(err), "%s", errCodeOf(err))
+		return deviceInfo{}, pluginsdk.Errorf(errCodeOf(err), "%s", errCodeOf(err))
 	}
-	cl, err := dialClient(ctx, p, h.dialer(), h.timing())
-	if err != nil && p.Key != nil && errCodeOf(err) == "plaintext" {
-		p.Key = nil
-		cl, err = dialClient(ctx, p, h.dialer(), h.timing())
-	}
+	cl, err := dialClient(ctx, p, expectMAC, h.dialer(), h.timing())
 	if err != nil {
-		return info, false, pluginsdk.Errorf(errCodeOf(err), "%s", errCodeOf(err))
+		return deviceInfo{}, pluginsdk.Errorf(errCodeOf(err), "%s", errCodeOf(err))
 	}
 	cl.close()
-	return cl.info, p.Key != nil, nil
+	return cl.info, nil
 }
 
 func (h *handler) actionAdd(ctx context.Context, payload json.RawMessage) (any, error) {
@@ -201,15 +199,12 @@ func (h *handler) actionAdd(ctx context.Context, payload json.RawMessage) (any, 
 		return nil, err
 	}
 	rec := storedDevice{Host: in.Host, Port: in.Port, Key: in.Key, Password: in.Password}
-	info, usedKey, err := h.probe(ctx, rec)
+	info, err := h.probe(ctx, rec, "")
 	if err != nil {
 		return nil, err
 	}
 	rec.Name, rec.MAC = info.Name, strings.ToLower(info.MAC)
 	rec.ID = deviceIDFor(info.MAC, info.Name)
-	if !usedKey {
-		rec.Key = ""
-	}
 	if rec.Name == "" {
 		rec.Name = rec.Host
 	}
@@ -307,15 +302,8 @@ func (h *handler) actionSetKey(ctx context.Context, payload json.RawMessage) (an
 	rec := l.rec
 	l.mu.Unlock()
 	rec.Key, rec.Password = in.Key, in.Password
-	info, usedKey, err := h.probe(ctx, rec)
-	if err != nil {
+	if _, err := h.probe(ctx, rec, rec.MAC); err != nil {
 		return nil, err
-	}
-	if !strings.EqualFold(info.MAC, rec.MAC) && rec.MAC != "" {
-		return nil, pluginsdk.Errorf("wrong_device", "another device answers")
-	}
-	if !usedKey {
-		rec.Key = ""
 	}
 	if err := h.saveRecord(rec); err != nil {
 		return nil, pluginsdk.Errorf("storage_failed", "saving failed")

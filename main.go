@@ -25,6 +25,12 @@ type sink interface {
 	Logf(level, format string, args ...any)
 }
 
+// candidate is an address a node might have moved to.
+type candidate struct {
+	host string
+	port int
+}
+
 // link is the connection of one added node: a goroutine that connects,
 // reports, reads states and reconnects with backoff.
 type link struct {
@@ -32,8 +38,9 @@ type link struct {
 	rec     storedDevice
 	cl      *client
 	mdl     *model
-	status  string // connecting, online, offline
-	errCode string // why it is offline ("" while online)
+	pending *candidate // new address found by mDNS, tried before it is stored
+	status  string     // connecting, online, offline
+	errCode string     // why it is offline ("" while online)
 	info    deviceInfo
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -186,8 +193,6 @@ func errCodeOf(err error) string {
 	return "unreachable"
 }
 
-var errWrongDevice = errors.New("another device answers at this address")
-
 // runLink keeps one node connected until ctx ends.
 func (h *handler) runLink(ctx context.Context, l *link) {
 	delay := h.baseDelay()
@@ -239,21 +244,31 @@ func (h *handler) runLink(ctx context.Context, l *link) {
 func (h *handler) session(ctx context.Context, l *link) (connected bool, err error) {
 	l.mu.Lock()
 	rec := l.rec
+	cand := l.pending
+	l.pending = nil // tried once
 	l.mu.Unlock()
+	if cand != nil {
+		rec.Host, rec.Port = cand.host, cand.port
+	}
 	p, err := rec.params()
 	if err != nil {
 		h.markOffline(l, "invalid_key")
 		return false, err
 	}
-	cl, err := dialClient(ctx, p, h.dialer(), h.timing())
+	// The identity check (MAC) runs inside the set-up, before the legacy
+	// password is sent; a node that reports no MAC fails it.
+	cl, err := dialClient(ctx, p, rec.MAC, h.dialer(), h.timing())
 	if err != nil {
 		h.markOffline(l, errCodeOf(err))
 		return false, err
 	}
-	if rec.MAC != "" && cl.info.MAC != "" && !strings.EqualFold(rec.MAC, cl.info.MAC) {
-		cl.close()
-		h.markOffline(l, "wrong_device")
-		return false, errWrongDevice
+	if cand != nil { // the new address authenticated: now it is stored
+		l.mu.Lock()
+		l.rec.Host, l.rec.Port = cand.host, cand.port
+		updated := l.rec
+		l.mu.Unlock()
+		h.out.Logf("info", "%s has a new address", rec.Name)
+		_ = h.saveRecord(updated)
 	}
 	h.mu.Lock()
 	locale := h.locale
@@ -316,20 +331,19 @@ func (h *handler) reresolve(ctx context.Context, l *link) {
 	if rec.Name == "" || h.browseFn() == nil {
 		return
 	}
+	if rec.MAC == "" {
+		return // without a MAC the node cannot be recognised
+	}
 	list, _ := h.browseFn()(ctx, h.browseTimeout())
 	for _, f := range list {
-		if f.Name != rec.Name || f.Host == rec.Host {
+		if f.Name != rec.Name || f.Host == rec.Host || f.MAC == "" || !strings.EqualFold(rec.MAC, f.MAC) {
 			continue
 		}
-		if rec.MAC != "" && f.MAC != "" && !strings.EqualFold(rec.MAC, f.MAC) {
-			continue
-		}
+		// Only a candidate: the next session tries it, and it is stored
+		// when that session authenticated.
 		l.mu.Lock()
-		l.rec.Host, l.rec.Port = f.Host, f.Port
-		updated := l.rec
+		l.pending = &candidate{host: f.Host, port: f.Port}
 		l.mu.Unlock()
-		h.out.Logf("info", "%s has a new address", rec.Name)
-		_ = h.saveRecord(updated)
 		return
 	}
 }

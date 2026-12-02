@@ -22,6 +22,7 @@ var (
 	errInvalidPassword    = errors.New("the API password is wrong")
 	errBadKeyFormat       = errors.New("the encryption key is not 32 bytes of base64")
 	errProtocol           = errors.New("protocol error")
+	errWrongDevice        = errors.New("another device answers at this address")
 )
 
 // Frame size limits. The encrypted frame length is 16 bits wide.
