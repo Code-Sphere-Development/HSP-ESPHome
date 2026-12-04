@@ -124,3 +124,7 @@ Geprüft (automatische Tests, ohne echte Geräte):
 `make build`, `make test`, `make check SMARTHOME=<pfad>/bin/smarthome` (packt das Plugin wie der Marktplatz), `make package`. Abhängigkeiten
 außer dem HomeSphere-SDK: `github.com/hashicorp/mdns` (MIT, schon im HSP-Philips-Hue und im Kern genutzt), `golang.org/x/crypto`
 (BSD, ChaCha20-Poly1305). Das Protobuf-Format ist selbst implementiert (`wire.go`), der Noise-Handshake auch (`noise.go`).
+
+## Logo
+
+Das Logo (`plugin/ui/logo.svg`) stammt von [Simple Icons](https://simpleicons.org) (CC0). Die Marke gehört ihrem jeweiligen Inhaber; die Nutzung des Logos bedeutet keine Verbindung zum Inhaber.
