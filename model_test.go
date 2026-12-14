@@ -517,6 +517,9 @@ func TestReadOnlyKindsAreDiagnostic(t *testing.T) {
 		entMsg(94, 4, "alarm", "Alarm", nil), entMsg(100, 5, "d", "D", nil), entMsg(103, 6, "t", "T", nil),
 		entMsg(112, 7, "dt", "DT", nil), entMsg(97, 8, "txt", "Txt", func(w *writer) { w.uint(11, 0) }))
 	for _, c := range m.dev.Capabilities {
+		if c.Key == "online" {
+			continue
+		}
 		if !c.Diagnostic || c.Type != pluginsdk.TypeSensor {
 			t.Errorf("%s = %+v", c.Key, c)
 		}
@@ -556,7 +559,7 @@ func TestPasswordTextNeverPublished(t *testing.T) {
 			t.Errorf("password text modelled: %+v", c)
 		}
 	}
-	if len(m.dev.Capabilities) != 1 {
+	if len(m.dev.Capabilities) != 2 { // "shown" and the device's "online"
 		t.Fatalf("capabilities = %+v", m.dev.Capabilities)
 	}
 	if got := m.apply(stateOf(t, stateMsg(98, 1, func(w *writer) { w.str(2, "hunter2") }))); got != nil {
@@ -577,14 +580,20 @@ func TestPasswordTextNeverPublished(t *testing.T) {
 func TestInitialAndUnavailable(t *testing.T) {
 	m := modelOf(t, "en", entMsg(61, 1, "b", "B", nil), entMsg(17, 2, "s", "S", nil), entMsg(43, 3, "c", "C", nil))
 	init := m.initial()
-	if len(init) != 2 || init[0].avail != pluginsdk.Available {
+	if len(init) != 3 || init[0].avail != pluginsdk.Available { // online + button + camera
 		t.Errorf("initial = %+v", init)
 	}
 	un := m.unavailable(pluginsdk.ReasonNoResponse)
-	if len(un) != 3 {
+	if len(un) != 4 {
 		t.Fatal(un)
 	}
 	for _, u := range un {
+		if strings.HasSuffix(u.id, "device-online") {
+			if u.avail != pluginsdk.Available || jsonOf(u.value) != `{"on":false}` {
+				t.Errorf("online = %+v", u)
+			}
+			continue
+		}
 		if u.avail != pluginsdk.Unavailable || u.reason != "no_response" || u.value != nil {
 			t.Errorf("%+v", u)
 		}
@@ -596,5 +605,55 @@ func TestSubDeviceNames(t *testing.T) {
 	m := buildModel("esphome-x", deviceInfo{Name: "n", FriendlyName: "Node", SubDevices: []subDevice{{ID: 4, Name: "Garage"}}}, ents, "en")
 	if m.dev.Capabilities[0].Name != "Garage Relay" || m.dev.Capabilities[1].Name != "Node" {
 		t.Errorf("names = %q %q", m.dev.Capabilities[0].Name, m.dev.Capabilities[1].Name)
+	}
+}
+
+func TestDeviceSensors(t *testing.T) {
+	ents := []entityInfo{infoOf(t, entMsg(17, 1, "relay", "Relay", nil))}
+	di := deviceInfo{Name: "n", FriendlyName: "Node", Version: "2025.11.0", ProjectVer: "1.2.3"}
+	m := buildModel("esphome-x", di, ents, "en")
+	on := capOf(t, m, "device-online")
+	if on.Key != "online" || on.Type != pluginsdk.TypeBinarySensor || on.DisplayHint != "connectivity" || !on.Diagnostic || on.Name != "Online" {
+		t.Errorf("online = %+v", on)
+	}
+	fw := capOf(t, m, "device-firmware")
+	pv := capOf(t, m, "device-project_version")
+	if fw.Key != "firmware" || fw.Type != pluginsdk.TypeSensor || !fw.Diagnostic || fw.Attributes["report_on_change"] != true || pv.Key != "project_version" {
+		t.Errorf("fw = %+v pv = %+v", fw, pv)
+	}
+	if capOf(t, m, "switch-00000001").Key != "relay" {
+		t.Error("existing key changed")
+	}
+	got := map[string]string{}
+	for _, s := range m.initial() {
+		got[s.id[strings.LastIndex(s.id, "/")+1:]] = jsonOf(s.value)
+	}
+	if got["device-online"] != `{"on":true}` || got["device-firmware"] != `{"value":"2025.11.0"}` || got["device-project_version"] != `{"value":"1.2.3"}` {
+		t.Errorf("initial = %v", got)
+	}
+	// without version data only the online sensor exists
+	m2 := buildModel("esphome-x", deviceInfo{Name: "n"}, ents, "de")
+	for _, c := range m2.dev.Capabilities {
+		if c.Key == "firmware" || c.Key == "project_version" {
+			t.Errorf("unexpected %+v", c)
+		}
+	}
+	if capOf(t, m2, "device-online").Name != "Online" || text("de", "firmware") != "Firmware" {
+		t.Error("de names")
+	}
+}
+
+func TestCoverDeviceClassHint(t *testing.T) {
+	m := modelOf(t, "en", entMsg(13, 1, "door", "Door", func(w *writer) { w.str(8, "garage") }),
+		entMsg(13, 2, "plain", "Plain", nil))
+	if h := capOf(t, m, "cover-00000001").DisplayHint; h != "garage" {
+		t.Errorf("hint = %q", h)
+	}
+	c := capOf(t, m, "cover-00000001")
+	if c.Attributes["device_class"] != "garage" {
+		t.Errorf("device_class dropped: %+v", c.Attributes)
+	}
+	if h := capOf(t, m, "cover-00000002").DisplayHint; h != "" {
+		t.Errorf("hint = %q", h)
 	}
 }

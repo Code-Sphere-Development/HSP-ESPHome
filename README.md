@@ -27,6 +27,10 @@ Je Gerät legt das Plugin ein HomeSphere-Gerät an (ID aus der MAC-Adresse), je 
 | `siren`, `valve`, `media_player`, `alarm_control_panel`, `date`, `time`, `datetime`, `text` | Sensor, **Diagnose** | nur Anzeige, standardmäßig deaktiviert (ein Administrator kann sie einschalten) |
 
 Entitäten der ESPHome-Kategorie „Diagnose“ und solche, die ESPHome „standardmäßig deaktiviert“ meldet, sind ebenfalls Diagnose-Funktionen.
+Zusätzlich je Gerät drei Diagnose-Sensoren: `online` (Binärsensor, an solange die API-Verbindung steht; bei Verbindungsverlust
+bleibt er verfügbar und meldet „aus“, alle übrigen Funktionen werden nicht verfügbar), `firmware` (ESPHome-Version) und
+`project_version` (nur, wenn das Gerät eine Projektversion meldet). Meldet eine `cover`-Entität eine `device_class` (z. B. `garage`,
+`curtain`, `blind`), wird sie als Darstellungsart (`display_hint`) übernommen.
 Die Namen der Zusatzfunktionen und die Anzeigetexte von Modi/Voreinstellungen folgen der Systemsprache (de/en).
 
 Textfelder im Passwort-Modus (`text` mit `mode: password`) werden nie übernommen.

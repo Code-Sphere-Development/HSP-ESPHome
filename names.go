@@ -24,6 +24,7 @@ var textDE = map[string]string{
 	"swing_mode": "Schwenken", "effect": "Effekt", "tilt": "Neigung", "target_low": "Zieltemperatur unten",
 	"target_high": "Zieltemperatur oben", "humidity": "Luftfeuchtigkeit", "target_humidity": "Ziel-Luftfeuchtigkeit",
 	"status": "Status", "camera": "Kamera",
+	"online": "Online", "firmware": "Firmware", "project_version": "Projektversion",
 }
 
 var textEN = map[string]string{
@@ -31,6 +32,7 @@ var textEN = map[string]string{
 	"swing_mode": "Swing", "effect": "Effect", "tilt": "Tilt", "target_low": "Target temperature low",
 	"target_high": "Target temperature high", "humidity": "Humidity", "target_humidity": "Target humidity",
 	"status": "Status", "camera": "Camera",
+	"online": "Online", "firmware": "Firmware", "project_version": "Project version",
 }
 
 // text returns the name with the given key in the locale (normalized here).

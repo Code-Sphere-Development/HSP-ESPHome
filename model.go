@@ -43,6 +43,9 @@ type model struct {
 	caps   map[uint32][]string    // capability IDs per entity
 	subs   map[uint32]string      // sub-device names by ID
 	names  map[string]bool        // capability keys in use
+
+	onlineID string            // the device's own "online" capability
+	infoVals map[string]string // device-info sensors: capability ID -> text
 }
 
 // deviceIDFor is the external device ID: from the MAC address, else the node
@@ -108,7 +111,34 @@ func buildModel(devID string, di deviceInfo, ents []entityInfo, locale string) *
 		m.ents[e.Key] = &e
 		m.build(&e, di)
 	}
+	m.addDeviceSensors(di)
 	return m
+}
+
+// addDeviceSensors adds the diagnostic values of the node itself: whether
+// the API connection stands, the ESPHome version and the project version.
+// Keys of entities keep their names; a clash gets a "_device" suffix.
+func (m *model) addDeviceSensors(di deviceInfo) {
+	m.infoVals = map[string]string{}
+	attrs := func() map[string]any { return map[string]any{"report_on_change": true} }
+	add := func(sub, typ, hint string, a map[string]any) string {
+		key := sub
+		if m.names[key] {
+			key += "_device"
+		}
+		m.names[key] = true
+		id := m.devID + "/device-" + sub
+		m.dev.Capabilities = append(m.dev.Capabilities, pluginsdk.Capability{ExternalID: id, Key: key,
+			Name: text(m.locale, sub), Type: typ, DisplayHint: hint, Diagnostic: true, Attributes: a})
+		return id
+	}
+	m.onlineID = add("online", pluginsdk.TypeBinarySensor, "connectivity", attrs())
+	if v := strings.TrimSpace(di.Version); v != "" {
+		m.infoVals[add("firmware", pluginsdk.TypeSensor, "", attrs())] = v
+	}
+	if v := strings.TrimSpace(di.ProjectVer); v != "" {
+		m.infoVals[add("project_version", pluginsdk.TypeSensor, "", attrs())] = v
+	}
 }
 
 // entityName is the name shown for the entity: its own, else the node's; for
@@ -249,7 +279,7 @@ func (m *model) build(e *entityInfo, di deviceInfo) {
 		if e.DeviceClass != "" {
 			attrs["device_class"] = e.DeviceClass
 		}
-		m.add(e, "", name, pluginsdk.TypeCover, "", attrs)
+		m.add(e, "", name, pluginsdk.TypeCover, e.DeviceClass, attrs)
 		if e.SupportsTilt {
 			m.extra(e, di, "tilt", pluginsdk.TypeNumber, "", map[string]any{"min": 0, "max": 100, "step": 1, "unit": "%"})
 		}
@@ -489,6 +519,17 @@ func (m *model) initial() []capState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []capState
+	if m.onlineID != "" {
+		out = append(out, capState{id: m.onlineID, avail: pluginsdk.Available, value: map[string]any{"on": true}})
+	}
+	ids := make([]string, 0, len(m.infoVals))
+	for id := range m.infoVals {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		out = append(out, capState{id: id, avail: pluginsdk.Available, value: map[string]any{"value": m.infoVals[id]}})
+	}
 	for _, c := range m.dev.Capabilities {
 		switch c.Type {
 		case pluginsdk.TypeButton, pluginsdk.TypeCamera, pluginsdk.TypeEvent:
@@ -504,6 +545,11 @@ func (m *model) unavailable(reason string) []capState {
 	defer m.mu.Unlock()
 	out := make([]capState, 0, len(m.dev.Capabilities))
 	for _, c := range m.dev.Capabilities {
+		if c.ExternalID == m.onlineID && m.onlineID != "" {
+			// the connection sensor stays readable: it reports "off"
+			out = append(out, capState{id: c.ExternalID, avail: pluginsdk.Available, value: map[string]any{"on": false}})
+			continue
+		}
 		out = append(out, capState{id: c.ExternalID, avail: pluginsdk.Unavailable, reason: reason})
 	}
 	return out
