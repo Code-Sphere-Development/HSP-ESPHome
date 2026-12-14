@@ -425,3 +425,15 @@ func TestSnapshotThroughHandler(t *testing.T) {
 		t.Error("not a camera")
 	}
 }
+
+// A stop (context cancel) must not leave "online" on.
+func TestOnlineOffAfterContextCancel(t *testing.T) {
+	n := newFakeNode(t, nil)
+	lightNode(n)
+	h, out, cancel := newTestHandler(t, t.TempDir(), []storedDevice{recFor(n, nil, "")})
+	online := testID + "/device-online"
+	waitFor(t, "online on", func() bool { s, ok := out.lastState(online); return ok && s.value == `{"on":true}` })
+	cancel()
+	waitFor(t, "online off", func() bool { s, _ := out.lastState(online); return s.value == `{"on":false}` })
+	_ = h
+}

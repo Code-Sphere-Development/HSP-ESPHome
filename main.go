@@ -288,6 +288,11 @@ func (h *handler) session(ctx context.Context, l *link) (connected bool, err err
 	l.mu.Unlock()
 	if ctx.Err() == nil {
 		h.report(mdl.unavailable(pluginsdk.ReasonNoResponse))
+	} else {
+		// Stop, removal or restart: the other capabilities are left to the
+		// core, but "online" must not stay on (best effort, the stream may
+		// already be closed).
+		h.report(mdl.offline())
 	}
 	return true, err
 }

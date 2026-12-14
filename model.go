@@ -554,3 +554,13 @@ func (m *model) unavailable(reason string) []capState {
 	}
 	return out
 }
+
+// offline is the state of the "online" sensor alone: off.
+func (m *model) offline() []capState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.onlineID == "" {
+		return nil
+	}
+	return []capState{{id: m.onlineID, avail: pluginsdk.Available, value: map[string]any{"on": false}}}
+}
